@@ -105,37 +105,54 @@ class OllamaClient:
 # ---------------------------------------------------------------------------
 
 _ANALYSIS_SYSTEM = """\
-You are an expert file management and task extraction AI.
-Analyze user file information and respond ONLY in JSON format.
-Do not include any explanation or markdown. Output JSON only."""
+あなたはファイル管理・タスク抽出の専門AIです。
+ユーザーから渡されるファイル情報を分析し、JSONのみで回答してください。
+説明文・マークダウン・コードブロックは不要です。JSONのみ出力してください。
+
+【元号→西暦 変換表】
+令和1年（元年）= 2019年
+令和2年 = 2020年
+令和3年 = 2021年
+令和4年 = 2022年
+令和5年 = 2023年
+令和6年 = 2024年
+令和7年 = 2025年
+令和8年 = 2026年
+計算式: 西暦 = 令和年数 + 2018
+
+【期日抽出ルール】
+- 「締切」「提出期限」「期日」「まで」「〆切」「受付期間」に付随する日付のみを期日とする
+- 文書の「発行日」「作成日」「令和○年○月○日付」など日付け表記は期日ではない
+- 期日が複数ある場合は最も近い（早い）ものを選ぶ
+- 必ずYYYY-MM-DD形式に変換して返す。日本語のまま返してはいけない
+- 文書内に期日が明記されていない場合のみ空文字 "" を返す"""
+
 
 _ANALYSIS_USER_TEMPLATE = """\
-File name: {file_name}
-File path: {file_path}
-Extension: {extension}
-Last modified: {modified_at}
-Content excerpt:
+今日の日付: {today}
+ファイル名: {file_name}
+拡張子: {extension}
+ファイルパス: {file_path}
+ファイル更新日時（参考のみ・期日ではない）: {modified_at}
+
+【文書内容】
 {text}
 
-Respond strictly in this JSON format (no other text):
+【出力例】
+期日が「令和8年3月31日まで提出」と書かれている場合 → "due_date": "2026-03-31"
+期日が「3/31締切」と書かれている場合（今年が2026年なら）→ "due_date": "2026-03-31"
+期日の記載がない場合 → "due_date": ""
+
+以下のJSON形式のみで回答してください（他のテキスト不要）:
 {{
-  "summary":           "1-2 sentence document summary",
-  "task_title":        "Task title (or Reference Material if none)",
-  "task_description":  "Task detail, max 50 chars",
-  "processing_method": (
-    "以下から最も適切な1つのみ選ぶこと: "
-    "要確認 / 提出必要 / レビュー待ち / 参照のみ / アーカイブ可 / 対応済"
-    "いずれか1つのみ返すこと。"
-    ),
-  "due_date":          "期日をYYYY-MM-DD形式で。'令和7年3月31日'や'3/31'など日本語表記も解釈すること。不明な場合のみ空文字。",
-  "importance": (
-    "高: 期日が2週間以内、または法的・金銭的義務を含む。"
-    "中: 期日が1ヶ月以内、またはレビュー・確認が必要。"
-    "低: 参照資料・アーカイブ候補。"
-    "いずれか1つのみ返すこと。"
-    ),
-  "category":          "Legal / Contract / Tech / Finance / Research / Minutes / Other",
-  "tags":              ["tag1", "tag2"]
+  "summary":           "1〜2文でこの文書の内容を要約する",
+  "task_title":        "タスクタイトル（タスクがなければ「参照資料」）",
+  "task_description":  "タスク詳細（最大50文字）",
+  "processing_method": "要確認 / 提出必要 / レビュー待ち / 参照のみ / アーカイブ可 / 対応済 のいずれか1つ",
+  "due_date":          "YYYY-MM-DD形式。期日が文書内に明記されていない場合のみ空文字",
+  "importance":        "高（期日2週間以内または法的・金銭的義務） / 中（期日1ヶ月以内またはレビュー必要） / 低（参照資料） のいずれか1つ",
+  "category":          "Legal / Contract / Tech / Finance / Research / Minutes / Other のいずれか1つ",
+  "tags":              ["タグ1", "タグ2"]
 }}"""
 
 _ORGANIZE_SYSTEM = """\
@@ -158,6 +175,46 @@ already well-placed):
 # ---------------------------------------------------------------------------
 # JSON extraction helper
 # ---------------------------------------------------------------------------
+
+def _normalize_due_date(raw_date: str) -> str:
+    """Convert any Japanese date string to YYYY-MM-DD. Returns '' if unparseable."""
+    import re
+    if not raw_date:
+        return ""
+    # Already correct format
+    if re.match(r"^\d{4}-\d{2}-\d{2}$", raw_date.strip()):
+        return raw_date.strip()
+
+    # 令和N年M月D日 (full or partial width digits)
+    def to_int(s: str) -> int:
+        # Convert full-width digits to ASCII
+        return int(s.translate(str.maketrans("０１２３４５６７８９", "0123456789")))
+
+    reiwa = re.search(r"令和\s*([０-９0-9]+)\s*年\s*([０-９0-9]+)\s*月(?:\s*([０-９0-9]+)\s*日)?", raw_date)
+    if reiwa:
+        year = 2018 + to_int(reiwa.group(1))
+        month = to_int(reiwa.group(2))
+        day = to_int(reiwa.group(3)) if reiwa.group(3) else 1
+        return f"{year:04d}-{month:02d}-{day:02d}"
+
+    # 平成N年M月D日
+    heisei = re.search(r"平成\s*([０-９0-9]+)\s*年\s*([０-９0-9]+)\s*月(?:\s*([０-９0-9]+)\s*日)?", raw_date)
+    if heisei:
+        year = 1988 + to_int(heisei.group(1))
+        month = to_int(heisei.group(2))
+        day = to_int(heisei.group(3)) if heisei.group(3) else 1
+        return f"{year:04d}-{month:02d}-{day:02d}"
+
+    # M/D or MM/DD (assume current year)
+    slash = re.match(r"^(\d{1,2})/(\d{1,2})$", raw_date.strip())
+    if slash:
+        from datetime import date
+        year = date.today().year
+        return f"{year:04d}-{int(slash.group(1)):02d}-{int(slash.group(2)):02d}"
+
+    logger.debug("Could not normalize date: %r", raw_date)
+    return ""
+
 
 def _extract_json_object(raw: str) -> Optional[dict]:
     raw = raw.strip()
@@ -196,7 +253,11 @@ def analyze_file(client: OllamaClient, info: FileInfo) -> FileAnalysis:
         base.llm_error = f"Extraction error: {info.error}"
         return base
 
+    from datetime import date
+    _today = date.today()
+    _reiwa = _today.year - 2018
     user_prompt = _ANALYSIS_USER_TEMPLATE.format(
+        today=f"{_today.strftime('%Y-%m-%d')}（令和{_reiwa}年）",
         file_name=info.name,
         file_path=info.path,
         extension=info.extension,
@@ -221,7 +282,7 @@ def analyze_file(client: OllamaClient, info: FileInfo) -> FileAnalysis:
     base.task_title = str(data.get("task_title", "Reference Material")) or "Reference Material"
     base.task_description = str(data.get("task_description", ""))[:50]
     base.processing_method = str(data.get("processing_method", ""))
-    base.due_date = str(data.get("due_date", ""))
+    base.due_date = _normalize_due_date(str(data.get("due_date", "")))
     base.importance = str(data.get("importance", "低"))
     base.category = str(data.get("category", "Other"))
     raw_tags = data.get("tags", [])
