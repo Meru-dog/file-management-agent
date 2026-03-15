@@ -1,0 +1,2 @@
+This is a UTF-8 plain text fixture.
+It contains task information: review by 2026-04-15.

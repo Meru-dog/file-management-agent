@@ -1,0 +1,451 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>ファイル管理ワークフロー</title>
+  <style>
+    *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+
+    body {
+      font-family: -apple-system, BlinkMacSystemFont, "Hiragino Sans", "Noto Sans JP", sans-serif;
+      background: #f5f6fa;
+      color: #1a1a2e;
+      min-height: 100vh;
+    }
+
+    /* ---------- Layout ---------- */
+    .header {
+      background: #fff;
+      border-bottom: 1px solid #e8e8f0;
+      padding: 18px 32px;
+      display: flex;
+      align-items: center;
+      gap: 12px;
+    }
+    .header h1 { font-size: 1.15rem; font-weight: 700; color: #1a1a2e; }
+    .header .sub { font-size: 0.8rem; color: #888; margin-top: 2px; }
+
+    .main { max-width: 1400px; margin: 0 auto; padding: 28px 24px; }
+
+    /* ---------- Input card ---------- */
+    .card {
+      background: #fff;
+      border-radius: 12px;
+      border: 1px solid #e8e8f0;
+      padding: 24px 28px;
+      margin-bottom: 20px;
+    }
+    .card-title { font-size: 0.78rem; font-weight: 600; color: #666; text-transform: uppercase; letter-spacing: .06em; margin-bottom: 14px; }
+
+    .input-row { display: flex; gap: 10px; align-items: center; }
+    .dir-input {
+      flex: 1;
+      padding: 10px 14px;
+      border: 1px solid #dde1f0;
+      border-radius: 8px;
+      font-size: 0.9rem;
+      font-family: "SF Mono", "Menlo", monospace;
+      color: #333;
+      transition: border-color .2s;
+    }
+    .dir-input:focus { outline: none; border-color: #5b67f7; box-shadow: 0 0 0 3px rgba(91,103,247,.12); }
+
+    .btn {
+      padding: 10px 22px;
+      border: none;
+      border-radius: 8px;
+      font-size: 0.88rem;
+      font-weight: 600;
+      cursor: pointer;
+      transition: all .15s;
+      white-space: nowrap;
+    }
+    .btn-primary { background: #5b67f7; color: #fff; }
+    .btn-primary:hover:not(:disabled) { background: #4a56e6; }
+    .btn-primary:disabled { background: #a8aff8; cursor: not-allowed; }
+    .btn-outline { background: #fff; color: #5b67f7; border: 1.5px solid #5b67f7; }
+    .btn-outline:hover:not(:disabled) { background: #f0f1ff; }
+    .btn-outline:disabled { opacity: .4; cursor: not-allowed; }
+
+    /* ---------- Progress ---------- */
+    #progressCard { display: none; }
+    .progress-label { font-size: 0.85rem; color: #555; margin-bottom: 10px; }
+    .progress-track {
+      height: 8px; background: #eeeef8; border-radius: 99px; overflow: hidden;
+    }
+    .progress-fill {
+      height: 100%; background: linear-gradient(90deg, #5b67f7, #7c6df7);
+      border-radius: 99px; width: 0%;
+      transition: width .4s ease;
+    }
+    .progress-meta { font-size: 0.78rem; color: #888; margin-top: 8px; }
+
+    .status-badge {
+      display: inline-block;
+      padding: 3px 10px;
+      border-radius: 99px;
+      font-size: 0.75rem;
+      font-weight: 600;
+    }
+    .badge-scanning { background: #e8f0ff; color: #4a56e6; }
+    .badge-analyzing { background: #e8f0ff; color: #4a56e6; }
+    .badge-done { background: #e6f9f0; color: #1a9e5c; }
+    .badge-error { background: #ffeaea; color: #d43a3a; }
+
+    /* ---------- Results ---------- */
+    #resultsCard { display: none; }
+    .results-toolbar {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      margin-bottom: 16px;
+      flex-wrap: wrap;
+      gap: 10px;
+    }
+    .results-count { font-size: 0.88rem; color: #555; }
+    .results-count strong { color: #1a1a2e; }
+
+    /* Table */
+    .table-wrap { overflow-x: auto; border-radius: 8px; border: 1px solid #e8e8f0; }
+    table { width: 100%; border-collapse: collapse; font-size: 0.84rem; }
+    thead th {
+      background: #f8f8fc;
+      padding: 10px 14px;
+      text-align: left;
+      font-size: 0.75rem;
+      font-weight: 600;
+      color: #666;
+      text-transform: uppercase;
+      letter-spacing: .05em;
+      border-bottom: 1px solid #e8e8f0;
+      white-space: nowrap;
+      cursor: pointer;
+      user-select: none;
+    }
+    thead th:hover { background: #eeeefc; }
+    thead th .sort-icon { opacity: .4; margin-left: 4px; }
+    thead th.sort-asc .sort-icon::after { content: " ↑"; opacity: 1; }
+    thead th.sort-desc .sort-icon::after { content: " ↓"; opacity: 1; }
+
+    tbody tr { border-bottom: 1px solid #f0f0f8; transition: background .1s; }
+    tbody tr:last-child { border-bottom: none; }
+    tbody tr:hover { background: #f8f8fe; }
+    td { padding: 10px 14px; vertical-align: top; }
+
+    /* Importance badge */
+    .imp {
+      display: inline-block;
+      padding: 2px 9px;
+      border-radius: 99px;
+      font-size: 0.75rem;
+      font-weight: 700;
+      white-space: nowrap;
+    }
+    .imp-高 { background: #ffeaea; color: #c0392b; }
+    .imp-中 { background: #fff8e0; color: #b07d00; }
+    .imp-低 { background: #e8f5ff; color: #2c7dbf; }
+
+    .td-title { font-weight: 600; color: #1a1a2e; min-width: 160px; }
+    .td-summary { color: #555; max-width: 260px; }
+    .td-path { font-family: monospace; font-size: 0.75rem; color: #888; max-width: 240px; word-break: break-all; }
+    .td-date { white-space: nowrap; }
+    .td-method { white-space: nowrap; }
+    .td-tags { color: #777; font-size: 0.78rem; }
+    .td-error { color: #d43a3a; font-size: 0.75rem; }
+
+    .empty-state { text-align: center; padding: 48px 0; color: #aaa; }
+    .error-msg { color: #d43a3a; font-size: 0.85rem; margin-top: 10px; }
+
+    /* Filter bar */
+    .filter-row { display: flex; gap: 8px; flex-wrap: wrap; margin-bottom: 14px; }
+    .filter-btn {
+      padding: 4px 12px;
+      border-radius: 99px;
+      border: 1px solid #dde1f0;
+      background: #fff;
+      font-size: 0.78rem;
+      cursor: pointer;
+      transition: all .15s;
+      color: #555;
+    }
+    .filter-btn.active { background: #5b67f7; color: #fff; border-color: #5b67f7; }
+    .filter-btn:hover:not(.active) { border-color: #aab; }
+  </style>
+</head>
+<body>
+
+<header class="header">
+  <div>
+    <h1>ファイル管理ワークフロー</h1>
+    <div class="sub">AI によるファイルスキャン・タスク管理</div>
+  </div>
+</header>
+
+<main class="main">
+
+  <!-- Directory input -->
+  <div class="card">
+    <div class="card-title">対象ディレクトリ</div>
+    <div class="input-row">
+      <input type="text" id="dirInput" class="dir-input"
+             placeholder="例: /Users/yourname/Documents"
+             value="" />
+      <button id="analyzeBtn" class="btn btn-primary" onclick="startAnalysis()">解析開始</button>
+    </div>
+    <div id="inputError" class="error-msg" style="display:none"></div>
+  </div>
+
+  <!-- Progress -->
+  <div class="card" id="progressCard">
+    <div class="card-title">解析進捗</div>
+    <div class="progress-label">
+      <span id="statusBadge" class="status-badge badge-scanning">スキャン中</span>
+      &nbsp;<span id="progressText">ファイルを検索中...</span>
+    </div>
+    <div class="progress-track"><div class="progress-fill" id="progressFill"></div></div>
+    <div class="progress-meta" id="progressMeta"></div>
+  </div>
+
+  <!-- Results -->
+  <div class="card" id="resultsCard">
+    <div class="results-toolbar">
+      <div>
+        <div class="card-title" style="margin-bottom:4px">解析結果</div>
+        <div class="results-count" id="resultsCount"></div>
+      </div>
+      <button id="downloadBtn" class="btn btn-outline" onclick="downloadCsv()" disabled>
+        ⬇ CSV ダウンロード
+      </button>
+    </div>
+
+    <!-- Importance filter -->
+    <div class="filter-row">
+      <span style="font-size:.8rem;color:#888;align-self:center">重要度:</span>
+      <button class="filter-btn active" onclick="setFilter('all', this)">すべて</button>
+      <button class="filter-btn" onclick="setFilter('高', this)">高</button>
+      <button class="filter-btn" onclick="setFilter('中', this)">中</button>
+      <button class="filter-btn" onclick="setFilter('低', this)">低</button>
+    </div>
+
+    <div class="table-wrap">
+      <table>
+        <thead>
+          <tr>
+            <th onclick="sortTable('importance')" data-col="importance">重要度<span class="sort-icon"></span></th>
+            <th onclick="sortTable('task_title')" data-col="task_title">課題タイトル<span class="sort-icon"></span></th>
+            <th onclick="sortTable('processing_method')" data-col="processing_method">処理方法<span class="sort-icon"></span></th>
+            <th onclick="sortTable('due_date')" data-col="due_date">期日<span class="sort-icon"></span></th>
+            <th>概要</th>
+            <th>タグ</th>
+            <th onclick="sortTable('file_name')" data-col="file_name">ファイル名<span class="sort-icon"></span></th>
+            <th>ファイルパス</th>
+          </tr>
+        </thead>
+        <tbody id="resultsBody"></tbody>
+      </table>
+    </div>
+  </div>
+
+</main>
+
+<script>
+  const IMPORTANCE_ORDER = { '高': 0, '中': 1, '低': 2 };
+  let currentJobId = null;
+  let allResults = [];
+  let activeFilter = 'all';
+  let sortCol = 'due_date';
+  let sortDir = 'asc';
+
+  // ---- Analysis ----
+
+  async function startAnalysis() {
+    const dir = document.getElementById('dirInput').value.trim();
+    const errEl = document.getElementById('inputError');
+    errEl.style.display = 'none';
+
+    if (!dir) { showInputError('ディレクトリを入力してください'); return; }
+
+    document.getElementById('analyzeBtn').disabled = true;
+    document.getElementById('progressCard').style.display = 'block';
+    document.getElementById('resultsCard').style.display = 'none';
+    setProgress(0, 0, 'scanning');
+
+    const res = await fetch('/analyze', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ directory: dir }),
+    });
+    const data = await res.json();
+
+    if (!res.ok) { showInputError(data.error || 'エラーが発生しました'); resetBtn(); return; }
+
+    currentJobId = data.job_id;
+    listenProgress(currentJobId);
+  }
+
+  function listenProgress(jobId) {
+    const es = new EventSource(`/progress/${jobId}`);
+    es.onmessage = (e) => {
+      const msg = JSON.parse(e.data);
+      setProgress(msg.current, msg.total, msg.status);
+
+      if (msg.status === 'done') {
+        es.close();
+        fetchResults(jobId);
+      } else if (msg.status === 'error') {
+        es.close();
+        showProgressError(msg.error || '解析に失敗しました');
+        resetBtn();
+      }
+    };
+    es.onerror = () => { es.close(); showProgressError('接続エラー'); resetBtn(); };
+  }
+
+  async function fetchResults(jobId) {
+    const res = await fetch(`/results/${jobId}`);
+    const data = await res.json();
+    allResults = data.results || [];
+    renderResults();
+    document.getElementById('resultsCard').style.display = 'block';
+    document.getElementById('downloadBtn').disabled = false;
+    resetBtn();
+  }
+
+  // ---- Rendering ----
+
+  function renderResults() {
+    let rows = [...allResults];
+
+    // Filter
+    if (activeFilter !== 'all') rows = rows.filter(r => r.importance === activeFilter);
+
+    // Sort
+    rows.sort((a, b) => {
+      let av, bv;
+      if (sortCol === 'importance') {
+        av = IMPORTANCE_ORDER[a.importance] ?? 9;
+        bv = IMPORTANCE_ORDER[b.importance] ?? 9;
+      } else if (sortCol === 'due_date') {
+        av = a.due_date || '9999-99-99';
+        bv = b.due_date || '9999-99-99';
+      } else {
+        av = (a[sortCol] || '').toLowerCase();
+        bv = (b[sortCol] || '').toLowerCase();
+      }
+      if (av < bv) return sortDir === 'asc' ? -1 : 1;
+      if (av > bv) return sortDir === 'asc' ? 1 : -1;
+      return 0;
+    });
+
+    const tbody = document.getElementById('resultsBody');
+    if (rows.length === 0) {
+      tbody.innerHTML = '<tr><td colspan="8"><div class="empty-state">該当するファイルがありません</div></td></tr>';
+    } else {
+      tbody.innerHTML = rows.map(r => `
+        <tr>
+          <td><span class="imp imp-${r.importance || '低'}">${r.importance || '低'}</span></td>
+          <td class="td-title">${esc(r.task_title)}</td>
+          <td class="td-method">${esc(r.processing_method)}</td>
+          <td class="td-date">${r.due_date ? `<strong>${esc(r.due_date)}</strong>` : '<span style="color:#ccc">—</span>'}</td>
+          <td class="td-summary">${esc(r.summary)}</td>
+          <td class="td-tags">${esc(r.tags)}</td>
+          <td>${esc(r.file_name)}${r.llm_error ? `<br><span class="td-error">⚠ ${esc(r.llm_error.slice(0,60))}</span>` : ''}</td>
+          <td class="td-path">${esc(r.file_path)}</td>
+        </tr>`).join('');
+    }
+
+    const total = allResults.length;
+    const high = allResults.filter(r => r.importance === '高').length;
+    const withDate = allResults.filter(r => r.due_date).length;
+    document.getElementById('resultsCount').innerHTML =
+      `<strong>${rows.length}</strong> 件表示 / 全 ${total} 件 &nbsp;·&nbsp; ` +
+      `重要度高: <strong>${high}</strong> &nbsp;·&nbsp; 期日あり: <strong>${withDate}</strong>`;
+  }
+
+  // ---- Filter & Sort ----
+
+  function setFilter(val, btn) {
+    activeFilter = val;
+    document.querySelectorAll('.filter-btn').forEach(b => b.classList.remove('active'));
+    btn.classList.add('active');
+    renderResults();
+  }
+
+  function sortTable(col) {
+    if (sortCol === col) {
+      sortDir = sortDir === 'asc' ? 'desc' : 'asc';
+    } else {
+      sortCol = col;
+      sortDir = 'asc';
+    }
+    document.querySelectorAll('thead th').forEach(th => {
+      th.classList.remove('sort-asc', 'sort-desc');
+      if (th.dataset.col === col) th.classList.add(sortDir === 'asc' ? 'sort-asc' : 'sort-desc');
+    });
+    renderResults();
+  }
+
+  // ---- CSV Download ----
+
+  function downloadCsv() {
+    if (!currentJobId) return;
+    window.location.href = `/download/${currentJobId}`;
+  }
+
+  // ---- Progress UI ----
+
+  function setProgress(current, total, status) {
+    const pct = total > 0 ? Math.round((current / total) * 100) : 0;
+    document.getElementById('progressFill').style.width = pct + '%';
+
+    const badge = document.getElementById('statusBadge');
+    const text = document.getElementById('progressText');
+    const meta = document.getElementById('progressMeta');
+
+    badge.className = 'status-badge badge-' + status;
+    if (status === 'scanning') {
+      badge.textContent = 'スキャン中';
+      text.textContent = 'ファイルを検索中...';
+      meta.textContent = '';
+    } else if (status === 'analyzing') {
+      badge.textContent = '解析中';
+      text.textContent = `${current} / ${total} ファイル解析済`;
+      meta.textContent = `${pct}% 完了`;
+    } else if (status === 'done') {
+      badge.textContent = '完了';
+      text.textContent = `${total} ファイルの解析が完了しました`;
+      meta.textContent = '100%';
+      document.getElementById('progressFill').style.width = '100%';
+    }
+  }
+
+  function showProgressError(msg) {
+    const badge = document.getElementById('statusBadge');
+    badge.className = 'status-badge badge-error';
+    badge.textContent = 'エラー';
+    document.getElementById('progressText').textContent = msg;
+  }
+
+  function showInputError(msg) {
+    const el = document.getElementById('inputError');
+    el.textContent = msg;
+    el.style.display = 'block';
+    resetBtn();
+  }
+
+  function resetBtn() {
+    document.getElementById('analyzeBtn').disabled = false;
+  }
+
+  function esc(str) {
+    if (!str) return '';
+    return String(str)
+      .replace(/&/g, '&amp;')
+      .replace(/</g, '&lt;')
+      .replace(/>/g, '&gt;')
+      .replace(/"/g, '&quot;');
+  }
+</script>
+</body>
+</html>

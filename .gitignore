@@ -1,0 +1,31 @@
+# Python
+__pycache__/
+*.py[cod]
+*.pyo
+.venv/
+venv/
+*.egg-info/
+
+# Environment & secrets
+.env
+config/google_credentials.json
+
+# Output (generated at runtime)
+output/
+
+# macOS
+.DS_Store
+*.DS_Store
+
+# Editors
+.vscode/
+.idea/
+*.swp
+*.swo
+
+# Node (no JS in this project, but just in case)
+node_modules/
+package-lock.json
+
+# Pytest
+.pytest_cache/

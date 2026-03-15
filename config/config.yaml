@@ -1,0 +1,42 @@
+# File Management Workflow - Configuration
+# Secrets (credentials path, spreadsheet ID) are loaded from .env, not here.
+
+scan_directories:
+  - "/Users/iidario/Library/Mobile Documents/com~apple~CloudDocs/司法修習/配布資料"
+
+exclude_patterns:
+  - "**/.git/**"
+  - "**/node_modules/**"
+  - "**/__pycache__/**"
+  - "**/.DS_Store"
+  - "**/Thumbs.db"
+  - "**/*.tmp"
+  - "**/*.log"
+
+target_extensions:
+  - ".pdf"
+  - ".docx"
+  - ".doc"
+  - ".txt"
+  - ".md"
+  - ".xlsx"
+  - ".xls"
+  - ".pptx"
+  - ".csv"
+
+ollama:
+  base_url: "http://localhost:11434"
+  model: "qwen2.5:14b"
+  timeout: 300
+  max_text_chars: 6000  # モデルのコンテキスト許容量に応じて
+
+google_sheets:
+  # spreadsheet_id and credentials_path are loaded from .env
+  # GOOGLE_CREDENTIALS_PATH and GOOGLE_SPREADSHEET_ID
+  spreadsheet_name: "Task Management Workflow"
+
+processing:
+  max_workers: 1
+  fast_scan_only: false
+  use_cache: true
+  cache_path: "output/cache.json"
